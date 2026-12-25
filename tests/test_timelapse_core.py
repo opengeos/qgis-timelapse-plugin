@@ -114,7 +114,11 @@ def test_date_sequence_dekadal_uses_actual_month_end():
 
 def test_overlay_heights_are_dropped(monkeypatch):
     """Earth Engine rejects coordinates that carry a height."""
-    fake_ee = SimpleNamespace(FeatureCollection=lambda geojson: geojson)
+    fake_ee = SimpleNamespace(
+        FeatureCollection=lambda geojson: geojson,
+        Feature=lambda geojson: geojson,
+        Geometry=lambda geojson: geojson,
+    )
     monkeypatch.setattr(timelapse_core, "ee", fake_ee, raising=False)
     polygon = [[[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [0.0, 0.0, 5.0]]]
     flat_polygon = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]
@@ -126,7 +130,8 @@ def test_overlay_heights_are_dropped(monkeypatch):
             "type": "GeometryCollection",
             "geometries": [{"type": "Point", "coordinates": [1.0, 2.0, 3.0]}],
         },
-        {"type": "LineString", "coordinates": [[0.0, 1.0], [2.0, 3.0]]},
+        {"type": "LineString", "coordinates": [[0.0, 1.0, 5.0], [2.0, 3.0, 5.0]]},
+        {"type": "Point", "coordinates": [1.0, 2.0]},
     ]
 
     collection = timelapse_core.geojson_to_ee_featurecollection(
@@ -142,3 +147,15 @@ def test_overlay_heights_are_dropped(monkeypatch):
     assert result[2]["coordinates"] == [flat_polygon]
     assert result[3]["geometries"][0]["coordinates"] == [1.0, 2.0]
     assert result[4]["coordinates"] == [[0.0, 1.0], [2.0, 3.0]]
+    assert result[5]["coordinates"] == [1.0, 2.0]
+
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [1.0, 2.0, 3.0]},
+    }
+    collection = timelapse_core.geojson_to_ee_featurecollection(feature)
+    assert collection[0]["geometry"]["coordinates"] == [1.0, 2.0]
+
+    point = {"type": "Point", "coordinates": [1.0, 2.0, 3.0]}
+    collection = timelapse_core.geojson_to_ee_featurecollection(point)
+    assert collection[0]["coordinates"] == [1.0, 2.0]
