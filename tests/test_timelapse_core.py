@@ -1,4 +1,5 @@
 import datetime
+from types import SimpleNamespace
 
 from timelapse.core import timelapse_core
 
@@ -109,3 +110,52 @@ def test_date_sequence_dekadal_uses_actual_month_end():
         datetime.date(2026, 2, 28),
         "2026-02-21",
     )
+
+
+def test_overlay_heights_are_dropped(monkeypatch):
+    """Earth Engine rejects coordinates that carry a height."""
+    fake_ee = SimpleNamespace(
+        FeatureCollection=lambda geojson: geojson,
+        Feature=lambda geojson: geojson,
+        Geometry=lambda geojson: geojson,
+    )
+    monkeypatch.setattr(timelapse_core, "ee", fake_ee, raising=False)
+    polygon = [[[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [1.0, 1.0, 5.0], [0.0, 0.0, 5.0]]]
+    flat_polygon = [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]]
+    geometries = [
+        {"type": "Point", "coordinates": [1.0, 2.0, 3.0]},
+        {"type": "Polygon", "coordinates": polygon},
+        {"type": "MultiPolygon", "coordinates": [polygon]},
+        {
+            "type": "GeometryCollection",
+            "geometries": [{"type": "Point", "coordinates": [1.0, 2.0, 3.0]}],
+        },
+        {"type": "LineString", "coordinates": [[0.0, 1.0, 5.0], [2.0, 3.0, 5.0]]},
+        {"type": "Point", "coordinates": [1.0, 2.0]},
+    ]
+
+    collection = timelapse_core.geojson_to_ee_featurecollection(
+        {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "geometry": g} for g in geometries],
+        }
+    )
+
+    result = [feature["geometry"] for feature in collection["features"]]
+    assert result[0]["coordinates"] == [1.0, 2.0]
+    assert result[1]["coordinates"] == flat_polygon
+    assert result[2]["coordinates"] == [flat_polygon]
+    assert result[3]["geometries"][0]["coordinates"] == [1.0, 2.0]
+    assert result[4]["coordinates"] == [[0.0, 1.0], [2.0, 3.0]]
+    assert result[5]["coordinates"] == [1.0, 2.0]
+
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [1.0, 2.0, 3.0]},
+    }
+    collection = timelapse_core.geojson_to_ee_featurecollection(feature)
+    assert collection[0]["geometry"]["coordinates"] == [1.0, 2.0]
+
+    point = {"type": "Point", "coordinates": [1.0, 2.0, 3.0]}
+    collection = timelapse_core.geojson_to_ee_featurecollection(point)
+    assert collection[0]["coordinates"] == [1.0, 2.0]

@@ -394,6 +394,29 @@ def vector_to_geojson(
     }
 
 
+def _drop_heights(geometry: dict) -> None:
+    """Remove heights from a GeoJSON geometry in place.
+
+    Earth Engine only accepts longitude and latitude, and reports "Invalid
+    GeoJSON geometry" for coordinates with a third value, such as those from
+    KML files and 3D layers.
+
+    Args:
+        geometry: GeoJSON geometry dictionary.
+    """
+
+    def flatten(coordinates: list) -> list:
+        if coordinates and isinstance(coordinates[0], list):
+            return [flatten(item) for item in coordinates]
+        return coordinates[:2]
+
+    if geometry["type"] == "GeometryCollection":
+        for part in geometry["geometries"]:
+            _drop_heights(part)
+    else:
+        geometry["coordinates"] = flatten(geometry["coordinates"])
+
+
 def geojson_to_ee_featurecollection(
     geojson: dict,
     geodesic: bool = False,
@@ -409,14 +432,17 @@ def geojson_to_ee_featurecollection(
     """
     if geojson["type"] == "FeatureCollection":
         for feature in geojson["features"]:
+            _drop_heights(feature["geometry"])
             if feature["geometry"]["type"] != "Point":
                 feature["geometry"]["geodesic"] = geodesic
         return ee.FeatureCollection(geojson)
     elif geojson["type"] == "Feature":
+        _drop_heights(geojson["geometry"])
         geojson["geometry"]["geodesic"] = geodesic
         return ee.FeatureCollection([ee.Feature(geojson)])
     else:
         # Assume it's a geometry
+        _drop_heights(geojson)
         return ee.FeatureCollection([ee.Feature(ee.Geometry(geojson))])
 
 
